@@ -45,6 +45,15 @@ input,select,textarea{font:inherit}
 .quest{border:1px solid var(--border);border-radius:14px;padding:12px;background:var(--card2);margin:10px 0}
 .quest .meta{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .tag{font-size:11px;padding:3px 8px;border-radius:999px;background:#0e1320;border:1px solid var(--border);color:var(--muted)}
+.tag.tier-G{color:#9aa3b5;border-color:#6b7280;background:#2a2f3a}
+.tag.tier-F{color:#e8b48a;border-color:#b07845;background:#3a2a1e}
+.tag.tier-E{color:#4ade80;border-color:#22c55e;background:#123322}
+.tag.tier-D{color:#2dd4bf;border-color:#14b8a6;background:#0f2e2a}
+.tag.tier-C{color:#60a5fa;border-color:#3b82f6;background:#12294d}
+.tag.tier-B{color:#c084fc;border-color:#a855f7;background:#2d1848}
+.tag.tier-A{color:#f472b6;border-color:#ec4899;background:#3d1630}
+.tag.tier-S,.tag.tier-SS,.tag.tier-SSS{color:#f5c542;border-color:#f5c542;background:#3a2f0a}
+.tag.tier-EX{color:#fff;border-color:#7c5cff;background:linear-gradient(90deg,#ff0080,#ff8a00,#ffee00,#00ff88,#00cfff,#7c5cff)}
 .tag.rec{color:#111;background:var(--gold);border-color:var(--gold);font-weight:800}
 .progress{height:10px;background:#0e1320;border-radius:99px;overflow:hidden}
 .progress>i{display:block;height:100%;background:var(--accent2)}
