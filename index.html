@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ZeRank — from zero to rank</title>
+<meta name="description" content="ZeRank: self-improvement app. Class quiz, rank G to EX, quests, streaks, friends.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b0e14">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="icon.svg">
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+<div class="logo">Ze<span>Rank</span></div>
+<div style="display:flex;gap:8px;align-items:center">
+<div class="langtoggle"><button class="chip" id="langEn">EN</button><button class="chip" id="langId">ID</button></div>
+<button class="chip hidden" id="logoutBtn">Logout</button>
+</div></div></header>
+<nav class="tabs" id="topTabs"></nav>
+<main class="container" id="app"><p class="muted">Loading ZeRank…</p></main>
+<nav class="bottomtabs" id="bottomTabs"></nav>
+<div id="modalRoot"></div>
+<script src="app.js"></script>
+</body>
+</html>
