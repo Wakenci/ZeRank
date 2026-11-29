@@ -64,6 +64,9 @@ input,select,textarea{font:inherit}
 .badge-dot{position:absolute;top:4px;right:18%;background:#ff3b30;color:#fff;border-radius:99px;font-size:10px;padding:1px 6px}
 .classlogo{width:56px;height:56px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:28px;background:#0e1320;border:1px solid var(--border);color:var(--gold)}
 .classlogo svg{display:block}
+.classpill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border:1px solid;border-radius:999px;font-weight:800;font-size:15px;margin:2px 0 4px}
+.classpill svg{width:20px;height:20px;display:block}
+.classmotto{font-style:italic;color:var(--muted);font-size:13px;margin:0 0 6px}
 .classgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .flame{font-size:64px;line-height:1;filter:drop-shadow(0 0 18px rgba(255,120,0,.5))}
 .flame.small{font-size:36px}.flame.lg{font-size:88px}
