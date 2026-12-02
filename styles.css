@@ -94,6 +94,9 @@ input,select,textarea{font:inherit}
 .lb-rank{display:flex;flex-direction:column;align-items:center;gap:2px}
 .lb-xp{font-size:11px;color:var(--muted);white-space:nowrap}
 .tag.you{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:800}
+.bio-text{white-space:pre-wrap;line-height:1.6;margin:4px 0;overflow-wrap:break-word}
+.statbox{border:1px solid var(--border);border-radius:14px;padding:12px;background:var(--card2);text-align:center}
+.statbox b{font-size:18px}
 @media(max-width:768px){
   .container{padding:12px 12px 40px}
   .grid2,.grid3,.classgrid{grid-template-columns:1fr}
