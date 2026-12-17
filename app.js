@@ -180,7 +180,14 @@ async function cloudUpsertProfile(u){if(!sbOk()||!u.supabaseId)return false;try{
 // session error (whether or not the toast was shown).
 var sessionExpiredNotified=false;
 function noteCloudAuthError(e){const m=String((e&&(e.message||e))||"");if(!/jwt expired|token.*expired|expired.*token|invalid token/i.test(m))return false;if(sessionExpiredNotified)return true;sessionExpiredNotified=true;try{if(currentUser()&&!$("#modalRoot").innerHTML)toast(lang==="id"?"Sesi kamu sudah berakhir. Silakan login lagi.":"Your session has expired. Please log in again.")}catch(err){}return true}
-async function cloudLoadProfile(authUser){if(!sbOk()||!authUser)return null;try{let res=await sb.from("profiles").select("*").eq("id",authUser.id).maybeSingle();if(res&&res.data)return res.data;res=await sb.from("profiles").select("*").eq("email",authUser.email).maybeSingle();if(res&&res.data)return res.data;return null;}catch(e){noteCloudAuthError(e);return null}}
+// Load the cloud profile row. Returns the row, or null ONLY when the
+// SELECT succeeded and there is genuinely no row yet (new account).
+// A SELECT error (timeout, 500, RLS hiccup) THROWS instead of returning
+// null: treating an error like "new account" made finishCloudLogin
+// create an empty user and upsert it over the real cloud progress
+// (medium bug x2, 16 Dec 2026). Callers must not create/upsert a
+// profile when this throws.
+async function cloudLoadProfile(authUser){if(!sbOk()||!authUser)return null;try{let res=await sb.from("profiles").select("*").eq("id",authUser.id).maybeSingle();if(res&&res.data)return res.data;if(res&&res.error)throw res.error;res=await sb.from("profiles").select("*").eq("email",authUser.email).maybeSingle();if(res&&res.data)return res.data;if(res&&res.error)throw res.error;return null;}catch(e){noteCloudAuthError(e);throw e}}
 async function cloudLoadProfiles(){if(!sbOk())return [];try{let rows=await sbSelectAll(function(){return sb.from("profiles").select("id,email,name,class_id,origin_class,stats,streak,completed,avatar,bio,last_profile_edit")});
  // Fall back to the old column list if the bio column does not exist yet.
  if(!rows)rows=await sbSelectAll(function(){return sb.from("profiles").select("id,email,name,class_id,origin_class,stats,streak,completed,avatar")});if(!rows)return [];
@@ -267,6 +274,12 @@ async function cloudLoadFriendsAndChats(u){if(!sbOk()||!u.supabaseId)return;try{
  if(!friendEmail){const localEntry=u.friends.find(function(f){return f.friendId===row.friend_id});if(localEntry)friendEmail=localEntry.email}
  if(!friendEmail){const pr=await lookupProfileById(row.friend_id);if(pr&&pr.email){friendEmail=pr.email;if(!cloudProfiles[friendEmail])cloudProfiles[friendEmail]=pr}}
  if(!friendEmail)continue;cloudEmails[friendEmail]=true;const effCloudStreak=((row.last_both_date||null)&&daysBetween(row.last_both_date,todayStr())>1)?0:(row.friend_streak||0);const ex=u.friends.find(function(f){return f.email===friendEmail});if(ex){ex.friendId=row.friend_id;ex.status=row.status;const cloudDate=row.last_both_date||null,localDate=ex.lastBothDate||null;const cloudNewer=cloudDate&&(!localDate||daysBetween(localDate,cloudDate)>0);const localNewer=localDate&&(!cloudDate||daysBetween(cloudDate,localDate)>0);if(cloudNewer){ex.friendStreak=effCloudStreak;ex.lastBothDate=cloudDate}else if(localNewer){/* keep the newer local streak */}else if(effCloudStreak>(ex.friendStreak||0)){ex.friendStreak=effCloudStreak;ex.lastBothDate=cloudDate}else if(!ex.lastBothDate&&cloudDate){ex.lastBothDate=cloudDate}}else{u.friends.push({email:friendEmail,status:row.status,friendStreak:effCloudStreak,lastBothDate:row.last_both_date||null,friendId:row.friend_id});}}
+ // Outgoing pending friends are not readable through profiles SELECT
+ // anymore (accepted friends only, medium fix o1), so after a reload
+ // their name would fall back to the raw email. Fill the display cache
+ // from the public-columns email RPC — the same data addFriend already
+ // shows before the request is sent, so nothing new is exposed.
+ for(const f of u.friends){if(f.status==="pending_out"&&!cloudProfiles[f.email]){try{const res=await sb.rpc("lookup_profile_by_email",{p_email:f.email});const prow=res&&Array.isArray(res.data)?res.data[0]:res&&res.data;if(prow)cloudProfiles[f.email]={id:prow.id,email:f.email,name:prow.name,class_id:prow.class_id,origin_class:prow.origin_class,stats:prow.stats,streak:prow.streak,completed:{},avatar:prow.avatar,bio:""}}catch(e){}}}
  // Prune stale local entries the other side removed — only when the cloud
  // load genuinely succeeded (own profile present), so a failed load can
  // never wipe the local friend list. Fresh requests (<10 min) are spared:
@@ -489,7 +502,7 @@ function setAuthMode(m){authMode=m;renderAuth()}
 function localAuth(email,pass,name,rem){if(authMode==="register"){if(db.users[email])return "exists";db.users[email]=newUser(email,pass,name);}
  else{const u=db.users[email];if(!u||!verifyPass(u,email,pass))return "invalid";upgradePass(u,email,pass);}
  setLocalSession(email,rem);saveDB();render();return null}
-async function finishCloudLogin(authUser,email,pass,name,rem){const localUser=db.users[email]||null;const cloudRow=await cloudLoadProfile(authUser);let u=cloudRow?rowToLocal(cloudRow,localUser):(localUser?Object.assign({},localUser):newUser(email,pass,name));u.supabaseId=authUser.id;u.email=email;setPass(u,email,pass);if(name)u.name=name;db.users[email]=u;await cloudUpsertProfile(u);await cloudLoadFriendsAndChats(u);setLocalSession(email,rem);saveDB();render();return true}
+async function finishCloudLogin(authUser,email,pass,name,rem){const localUser=db.users[email]||null;let cloudRow;try{cloudRow=await cloudLoadProfile(authUser)}catch(e){const err=new Error("cloud profile load failed");err.cloudProfileLoadFailed=true;throw err}let u=cloudRow?rowToLocal(cloudRow,localUser):(localUser?Object.assign({},localUser):newUser(email,pass,name));u.supabaseId=authUser.id;u.email=email;setPass(u,email,pass);if(name)u.name=name;db.users[email]=u;await cloudUpsertProfile(u);await cloudLoadFriendsAndChats(u);setLocalSession(email,rem);saveDB();render();return true}
 async function doAuth(){const email=($("#authEmail").value||"").trim().toLowerCase(),pass=$("#authPass").value||"",name=($("#authName")?$("#authName").value:"")||"",rem=$("#rememberMe").checked;const err=$("#authErr");
  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){err.textContent=lang==="id"?"Email tidak valid.":"Invalid email.";return}
  if(pass.length<6){err.textContent=lang==="id"?"Password minimal 6 karakter.":"Password must be at least 6 characters.";return}
@@ -503,6 +516,9 @@ async function doAuth(){const email=($("#authEmail").value||"").trim().toLowerCa
    if(!authUser){const sess=await sb.auth.getSession();authUser=sess&&sess.data&&sess.data.session&&sess.data.session.user;}
    if(authUser){await finishCloudLogin(authUser,email,pass,name,rem);return;}
   }catch(e){
+   // Profile SELECT failed after a successful sign-in: abort instead of
+   // creating/upserting an empty profile over the cloud progress (x2).
+   if(e&&e.cloudProfileLoadFailed){err.textContent=lang==="id"?"Gagal memuat profil dari server. Coba login lagi.":"Could not load your profile from the server. Please try again.";return}
    // Old local-only account logging in for the first time: Supabase has no
    // account for them yet. If the local password matches, create the
    // Supabase account now and migrate the local progress once.
@@ -513,7 +529,7 @@ async function doAuth(){const email=($("#authEmail").value||"").trim().toLowerCa
      let au=su&&su.data&&su.data.user;
      if(!au){const sess=await sb.auth.getSession();au=sess&&sess.data&&sess.data.session&&sess.data.session.user;}
      if(au){await finishCloudLogin(au,email,pass,name,rem);return;}
-    }catch(e2){if(isNetworkError(e2)){err.textContent=lang==="id"?"Tidak ada koneksi internet atau Supabase tidak terjangkau. Coba lagi.":"No internet connection or Supabase is unreachable. Try again.";return}err.textContent=lang==="id"?"Email atau password salah.":"Invalid email or password.";return}
+    }catch(e2){if(e2&&e2.cloudProfileLoadFailed){err.textContent=lang==="id"?"Gagal memuat profil dari server. Coba login lagi.":"Could not load your profile from the server. Please try again.";return}if(isNetworkError(e2)){err.textContent=lang==="id"?"Tidak ada koneksi internet atau Supabase tidak terjangkau. Coba lagi.":"No internet connection or Supabase is unreachable. Try again.";return}err.textContent=lang==="id"?"Email atau password salah.":"Invalid email or password.";return}
    }
    // Registering with an email that already exists in Supabase Auth must
    // NOT fall through to a local-only shadow account (the user would then
