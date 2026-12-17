@@ -168,7 +168,7 @@ function rowToLocal(row,local){const base=local?Object.assign({},local):newUser(
  // instead of winning the "newer" comparison (audit C4).
  const rowLastActive=cleanDayStr(row.last_active,null),rowLastSeen=cleanDayStr(row.last_seen,null),rowLastDecay=cleanDayStr(row.last_decay,null);
  const newerDate=function(a,b){if(!a)return b||null;if(!b)return a;return daysBetween(a,b)>=0?b:a};
- const mergedCompleted=Object.assign({},base.completed||{});if(row.completed)Object.keys(row.completed).forEach(function(d){const arr=(mergedCompleted[d]||[]).concat(row.completed[d]||[]);mergedCompleted[d]=Array.from(new Set(arr))});const u=Object.assign(base,{supabaseId:row.id,email:row.email,name:(keepLocal&&base.name?base.name:(row.name||base.name)),lang:row.lang||base.lang||"en",classId:(keepLocal&&base.classId!=null?base.classId:(row.class_id==null?base.classId:row.class_id)),originClass:(keepLocal&&base.originClass!=null?base.originClass:(row.origin_class==null?base.originClass:row.origin_class)),stats:mergedStats,streak:Math.max(row.streak||0,base.streak||0),lastActive:newerDate(rowLastActive,base.lastActive),lastSeen:newerDate(rowLastSeen,base.lastSeen),lastDecay:newerDate(rowLastDecay,base.lastDecay),tutorialDone:!!row.tutorial_done||!!base.tutorialDone,lastProfileEdit:((localEdit!=null||rowEdit!=null)?Math.max(localEdit||0,rowEdit||0):null),completed:mergedCompleted,avatar:(keepLocal&&localAv?localAv:(cloudAv!=null?cloudAv:localAv)),bio:(keepLocal?(base.bio!=null?cleanBio(base.bio):(row.bio!=null?cleanBio(row.bio):"")):(row.bio!=null?cleanBio(row.bio):(base.bio!=null?cleanBio(base.bio):"")))});if(!u.friends)u.friends=[];if(!u.chats)u.chats={};return u}
+ const mergedCompleted=Object.assign({},base.completed||{});if(row.completed)Object.keys(row.completed).forEach(function(d){const arr=(mergedCompleted[d]||[]).concat(row.completed[d]||[]);mergedCompleted[d]=Array.from(new Set(arr))});const u=Object.assign(base,{supabaseId:row.id,email:row.email,name:(keepLocal&&base.name?base.name:(row.name||base.name)),lang:(keepLocal?(base.lang||row.lang||"en"):(row.lang||base.lang||"en")),classId:(keepLocal&&base.classId!=null?base.classId:(row.class_id==null?base.classId:row.class_id)),originClass:(keepLocal&&base.originClass!=null?base.originClass:(row.origin_class==null?base.originClass:row.origin_class)),stats:mergedStats,streak:Math.max(row.streak||0,base.streak||0),lastActive:newerDate(rowLastActive,base.lastActive),lastSeen:newerDate(rowLastSeen,base.lastSeen),lastDecay:newerDate(rowLastDecay,base.lastDecay),tutorialDone:!!row.tutorial_done||!!base.tutorialDone,lastProfileEdit:((localEdit!=null||rowEdit!=null)?Math.max(localEdit||0,rowEdit||0):null),completed:mergedCompleted,avatar:(keepLocal&&localAv?localAv:(cloudAv!=null?cloudAv:localAv)),bio:(keepLocal?(base.bio!=null?cleanBio(base.bio):(row.bio!=null?cleanBio(row.bio):"")):(row.bio!=null?cleanBio(row.bio):(base.bio!=null?cleanBio(base.bio):"")))});if(!u.friends)u.friends=[];if(!u.chats)u.chats={};return u}
 async function cloudUpsertProfile(u){if(!sbOk()||!u.supabaseId)return false;try{const row=profileToRow(u);if(!row.id)return false;let res=await sb.from("profiles").upsert(row,{onConflict:"id"});
  // The bio / last_profile_edit columns may not exist yet (SQL migrations
  // not run): a failed upsert is retried once without them so profile
@@ -206,7 +206,12 @@ async function cloudLoadProfiles(){if(!sbOk())return [];try{let rows=await sbSel
 // change made on another device never showed up. Profile fields follow
 // the newer lastProfileEdit (same rule as rowToLocal); stats take the
 // per-stat max and completed is the union, so training recorded on either
-// device is never lost.
+// device is never lost. friends/chats come from the LOCAL record (live
+// arrays, not copies) so the mirror friend-streak update in
+// markCompleted/reconcileFriendStreaks can reach cloud-synced friends:
+// with empty arrays the ofr lookup there never matched. When there is no
+// local record the arrays stay empty and cloudSyncFriends still
+// propagates the streak via the cloud.
 function otherUser(email){const lu=db.users[email]||null;const cp=cloudProfiles[email]||null;if(lu)lu.bio=cleanBio(lu.bio);if(!cp)return lu||null;
  const cpEdit=(cp.last_profile_edit!=null&&!isNaN(Number(cp.last_profile_edit)))?Number(cp.last_profile_edit):null;
  const luEdit=(lu&&typeof lu.lastProfileEdit==="number"&&!isNaN(lu.lastProfileEdit))?lu.lastProfileEdit:null;
@@ -215,7 +220,7 @@ function otherUser(email){const lu=db.users[email]||null;const cp=cloudProfiles[
  const stats={};STATS.forEach(function(s){stats[s]=Math.max(numStat(cp.stats&&cp.stats[s]),numStat(lu&&lu.stats&&lu.stats[s]))});
  const completed=Object.assign({},lu&&lu.completed||{});
  if(cp.completed)Object.keys(cp.completed).forEach(function(d){const arr=(completed[d]||[]).concat(cp.completed[d]||[]);completed[d]=Array.from(new Set(arr))});
- return{email:email,name:pick(cp.name,lu&&lu.name)||email,classId:pick(cp.class_id,lu&&lu.classId),originClass:pick(cp.origin_class,lu&&lu.originClass),stats:stats,streak:Math.max(numStat(cp.streak),lu?numStat(lu.streak):0),completed:completed,avatar:pick(safeAvatar(cp.avatar),lu?safeAvatar(lu.avatar):null),bio:cleanBio(pick(cp.bio,lu&&lu.bio)),friends:[],chats:{}}}
+ return{email:email,name:pick(cp.name,lu&&lu.name)||email,classId:pick(cp.class_id,lu&&lu.classId),originClass:pick(cp.origin_class,lu&&lu.originClass),stats:stats,streak:Math.max(numStat(cp.streak),lu?numStat(lu.streak):0),completed:completed,avatar:pick(safeAvatar(cp.avatar),lu?safeAvatar(lu.avatar):null),bio:cleanBio(pick(cp.bio,lu&&lu.bio)),friends:(lu&&lu.friends)||[],chats:(lu&&lu.chats)||{}}}
 // Resolve a friend_id to a profile row via RPC (C6). Used when a friends
 // row exists but the profile is not readable through SELECT — e.g. under a
 // stricter policy than the deployed one, or before the policy's friends
@@ -326,7 +331,7 @@ async function cloudInsertChat(u,otherId,msg){
  return (row&&row.id)||null}
 async function cloudSendChat(u,email,msg){if(!sbOk()||!u.supabaseId)return;if(sendingChatIds[msg.id])return;sendingChatIds[msg.id]=1;try{await cloudLoadProfiles();const otherId=cloudProfiles[email]&&cloudProfiles[email].id;if(!otherId)return;const cid=await cloudInsertChat(u,otherId,msg);if(cid){msg.cloudId=cid;saveDB();}}catch(e){noteCloudAuthError(e)}finally{delete sendingChatIds[msg.id]}}
 async function cloudMarkChatRead(u,email){if(!sbOk()||!u.supabaseId)return;try{await cloudLoadProfiles();const otherId=cloudProfiles[email]&&cloudProfiles[email].id;if(!otherId)return;await sb.from("chats").update({read:true}).eq("sender_id",otherId).eq("receiver_id",u.supabaseId);}catch(e){noteCloudAuthError(e)}}
-async function cloudBoot(){if(!sbOk())return;const u=currentUser();if(!u||!u.supabaseId)return;try{const row=await cloudLoadProfile({id:u.supabaseId,email:u.email});if(row){const merged=rowToLocal(row,u);merged.supabaseId=u.supabaseId;db.users[u.email]=merged;}await cloudLoadFriendsAndChats(db.users[u.email]||u);saveDB();render();}catch(e){noteCloudAuthError(e)}}
+async function cloudBoot(){if(!sbOk())return;const u=currentUser();if(!u||!u.supabaseId)return;try{const row=await cloudLoadProfile({id:u.supabaseId,email:u.email});if(row){const merged=rowToLocal(row,u);merged.supabaseId=u.supabaseId;db.users[u.email]=merged;}/* m4: sync UI language from the merged cloud profile (no-op when there is no cloud row, since mu is then the local user) */const mu=db.users[u.email];if(mu&&mu.lang){lang=mu.lang;localStorage.setItem("zerank_lang",mu.lang)}await cloudLoadFriendsAndChats(db.users[u.email]||u);saveDB();render();}catch(e){noteCloudAuthError(e)}}
 document.addEventListener("visibilitychange",function(){if(!document.hidden)cloudBoot()});
 function currentUser(){if(!db.session)return null;const exp=new Date(db.session.expiresAt);if(isNaN(exp.getTime())||exp<new Date()){db.session=null;sbSignOut();saveDB();return null}const u=db.users[db.session.email];if(!u)return null;const nu=normalizeUser(u);if(!nu){delete db.users[db.session.email];return null}return nu}
 function setLocalSession(email,rem){sessionExpiredNotified=false;const days=rem?90:1;const exp=new Date(Date.now()+days*86400000);db.session={email,expiresAt:exp.toISOString(),remember:rem}}
@@ -502,7 +507,7 @@ function setAuthMode(m){authMode=m;renderAuth()}
 function localAuth(email,pass,name,rem){if(authMode==="register"){if(db.users[email])return "exists";db.users[email]=newUser(email,pass,name);}
  else{const u=db.users[email];if(!u||!verifyPass(u,email,pass))return "invalid";upgradePass(u,email,pass);}
  setLocalSession(email,rem);saveDB();render();return null}
-async function finishCloudLogin(authUser,email,pass,name,rem){const localUser=db.users[email]||null;let cloudRow;try{cloudRow=await cloudLoadProfile(authUser)}catch(e){const err=new Error("cloud profile load failed");err.cloudProfileLoadFailed=true;throw err}let u=cloudRow?rowToLocal(cloudRow,localUser):(localUser?Object.assign({},localUser):newUser(email,pass,name));u.supabaseId=authUser.id;u.email=email;setPass(u,email,pass);if(name)u.name=name;db.users[email]=u;await cloudUpsertProfile(u);await cloudLoadFriendsAndChats(u);setLocalSession(email,rem);saveDB();render();return true}
+async function finishCloudLogin(authUser,email,pass,name,rem){const localUser=db.users[email]||null;let cloudRow;try{cloudRow=await cloudLoadProfile(authUser)}catch(e){const err=new Error("cloud profile load failed");err.cloudProfileLoadFailed=true;throw err}let u=cloudRow?rowToLocal(cloudRow,localUser):(localUser?Object.assign({},localUser):newUser(email,pass,name));u.supabaseId=authUser.id;u.email=email;setPass(u,email,pass);if(name)u.name=name;db.users[email]=u;/* m4: sync UI language from the merged cloud profile */if(u.lang){lang=u.lang;localStorage.setItem("zerank_lang",u.lang)}await cloudUpsertProfile(u);await cloudLoadFriendsAndChats(u);setLocalSession(email,rem);saveDB();render();return true}
 async function doAuth(){const email=($("#authEmail").value||"").trim().toLowerCase(),pass=$("#authPass").value||"",name=($("#authName")?$("#authName").value:"")||"",rem=$("#rememberMe").checked;const err=$("#authErr");
  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){err.textContent=lang==="id"?"Email tidak valid.":"Invalid email.";return}
  if(pass.length<6){err.textContent=lang==="id"?"Password minimal 6 karakter.":"Password must be at least 6 characters.";return}
@@ -522,6 +527,10 @@ async function doAuth(){const email=($("#authEmail").value||"").trim().toLowerCa
    // Old local-only account logging in for the first time: Supabase has no
    // account for them yet. If the local password matches, create the
    // Supabase account now and migrate the local progress once.
+   // The Supabase password may differ from the local one (e.g. registered
+   // offline on a second device with another password). When the Supabase
+   // account already exists with a different password, fall back to the
+   // verified local login instead of rejecting the user.
    if(authMode==="login"&&db.users[email]&&verifyPass(db.users[email],email,pass)&&!isNetworkError(e)){
     try{
      const su=await sb.auth.signUp({email:email,password:pass});
@@ -529,7 +538,8 @@ async function doAuth(){const email=($("#authEmail").value||"").trim().toLowerCa
      let au=su&&su.data&&su.data.user;
      if(!au){const sess=await sb.auth.getSession();au=sess&&sess.data&&sess.data.session&&sess.data.session.user;}
      if(au){await finishCloudLogin(au,email,pass,name,rem);return;}
-    }catch(e2){if(e2&&e2.cloudProfileLoadFailed){err.textContent=lang==="id"?"Gagal memuat profil dari server. Coba login lagi.":"Could not load your profile from the server. Please try again.";return}if(isNetworkError(e2)){err.textContent=lang==="id"?"Tidak ada koneksi internet atau Supabase tidak terjangkau. Coba lagi.":"No internet connection or Supabase is unreachable. Try again.";return}err.textContent=lang==="id"?"Email atau password salah.":"Invalid email or password.";return}
+     const fail0=localAuth(email,pass,name,rem);if(!fail0)return;
+    }catch(e2){if(e2&&e2.cloudProfileLoadFailed){err.textContent=lang==="id"?"Gagal memuat profil dari server. Coba login lagi.":"Could not load your profile from the server. Please try again.";return}if(isNetworkError(e2)){err.textContent=lang==="id"?"Tidak ada koneksi internet atau Supabase tidak terjangkau. Coba lagi.":"No internet connection or Supabase is unreachable. Try again.";return}const fail=localAuth(email,pass,name,rem);if(!fail)return;err.textContent=lang==="id"?"Email atau password salah.":"Invalid email or password.";return}
    }
    // Registering with an email that already exists in Supabase Auth must
    // NOT fall through to a local-only shadow account (the user would then
@@ -560,7 +570,7 @@ function renderOnboarding(){if(!quizState)quizState={step:0,classScores:{},place
 let quizBusyUntil=0;
 function quizAnswerGuard(){const now=Date.now();if(now<quizBusyUntil)return false;quizBusyUntil=now+300;return true}
 function answerClass(cid){if(!quizAnswerGuard())return;quizState.classScores[cid]=(quizState.classScores[cid]||0)+1;quizState.step++;render()}
-function answerPlace(i,val){if(!quizAnswerGuard())return;const q=PLACE_Q[i];quizState.place[q.stat]=(quizState.place[q.stat]||0)+val;quizState.step++;if(quizState.step===20){const u=currentUser();let best=null,bestN=-1;Object.entries(quizState.classScores).forEach(([k,v])=>{if(v>bestN){bestN=v;best=k}});u.classId=best;u.originClass=best;STATS.forEach(s=>{const total=quizState.place[s]||0;u.stats[s]=200+total*120});saveDB()}render()}
+function answerPlace(i,val){if(!quizAnswerGuard())return;const q=PLACE_Q[i];quizState.place[q.stat]=(quizState.place[q.stat]||0)+val;quizState.step++;if(quizState.step===20){const u=currentUser();let best=null,bestN=-1;Object.entries(quizState.classScores).forEach(([k,v])=>{if(v>bestN){bestN=v;best=k}});u.classId=best;u.originClass=best;STATS.forEach(s=>{const total=quizState.place[s]||0;u.stats[s]=200+total*120});u.lastProfileEdit=Date.now();/* stamp so the 3 Dec B1 merge (newest edit wins) treats quiz results as a profile edit */saveDB()}render()}
 function finishOnboarding(){render();showTutorial(0)}
 const TUT=[
  {t:{en:"What is ZeRank?",id:"Apa itu ZeRank?"},b:{en:"ZeRank turns self-improvement into ranks. You get a class from a quiz, 6 stats, and an overall rank from G to EX.",id:"ZeRank mengubah pengembangan diri menjadi rank. Kamu dapat class dari kuis, 6 stat, dan rank keseluruhan dari G sampai EX."}},
@@ -701,8 +711,8 @@ function saveProfile(){const u=currentUser();const nameEl=$("#profName");const n
 // plain string instead — it is never parsed as code.
 document.addEventListener("click",function(e){const el=e.target&&e.target.closest?e.target.closest("[data-act]"):null;if(!el)return;const act=el.getAttribute("data-act"),email=el.getAttribute("data-email")||"";if(act==="respond-accept")respondFriend(email,true);else if(act==="respond-decline")respondFriend(email,false);else if(act==="friend-profile")showFriendProfile(email);else if(act==="open-chat")openChat(email);else if(act==="remove-friend-ask")removeFriendAsk(email);else if(act==="remove-friend")removeFriend(email);else if(act==="cancel-friend-req")cancelFriendReq(email);else if(act==="send-chat")sendChat(email)});
 // --- init ---
-$("#langEn").onclick=()=>{lang="en";localStorage.setItem("zerank_lang","en");const u=currentUser();if(u){u.lang="en";saveDB()}render()};
-$("#langId").onclick=()=>{lang="id";localStorage.setItem("zerank_lang","id");const u=currentUser();if(u){u.lang="id";saveDB()}render()};
+$("#langEn").onclick=()=>{lang="en";localStorage.setItem("zerank_lang","en");const u=currentUser();if(u){u.lang="en";u.lastProfileEdit=Date.now();saveDB()}render()};
+$("#langId").onclick=()=>{lang="id";localStorage.setItem("zerank_lang","id");const u=currentUser();if(u){u.lang="id";u.lastProfileEdit=Date.now();saveDB()}render()};
 $("#logoutBtn").onclick=doLogout;
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&$("#chatInput")&&document.activeElement===$("#chatInput"))sendChat(chatWith)});
 setInterval(()=>{const u=currentUser();if(u&&u.activeQuest&&Date.now()>=u.activeQuest.endsAt){finishQuest(u.activeQuest.questId,false)}},5000);
